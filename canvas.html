@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>极简画板 V29 - 防误触终极版</title>
+    <style>
+        /* --- 全局样式 --- */
+        body { margin: 0; padding: 0; background-color: #333; height: 100vh; width: 100vw; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, sans-serif; touch-action: none; user-select: none; }
+        
+        #canvas-wrapper { position: relative; width: 100%; height: 100%; overflow: hidden; background-color: #ffffff; }
+        #canvas-content { position: absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; transform-origin: 0 0; will-change: transform; }
+        .layer-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; pointer-events: none; } 
+        .ui-area { pointer-events: auto; }
+
+        /* --- UI 样式 --- */
+        .top-bar { position: absolute; top: 10px; right: 15px; z-index: 200; display: flex; gap: 10px; background: rgba(255,255,255,0.9); padding: 6px 10px; border-radius: 18px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        .icon-btn { cursor: pointer; font-size: 18px; color: #555; }
+        
+        .sidebar { position: absolute; z-index: 200; background: rgba(255,255,255,0.95); backdrop-filter: blur(5px); border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.15); display: flex; align-items: center; padding: 6px; gap: 10px; transition: all 0.3s; }
+        .sidebar[data-pos="left"] { left: 15px; top: 50%; transform: translateY(-50%); flex-direction: column; width: 42px; }
+        .sidebar[data-pos="bottom"] { bottom: 15px; left: 50%; transform: translateX(-50%); flex-direction: row; height: 42px; }
+        
+        .tool-btn { width: 30px; height: 30px; border-radius: 6px; cursor: pointer; display: flex; justify-content: center; align-items: center; font-size: 16px; color: #777; background: #f4f4f4; flex-shrink: 0; }
+        .tool-btn.active { background: #333; color: #fff; }
+        #eyedropperTool.active { background: #3498db; }
+        
+        .color-dot { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.15); cursor: pointer; position: relative; flex-shrink: 0; transition: transform 0.2s; }
+        .color-dot.active { transform: scale(1.25); border-color: #333 !important; z-index: 1; }
+        .rainbow-dot { background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red); }
+        .divider { background: #ddd; flex-shrink: 0; }
+        .sidebar[data-pos="left"] .divider { width: 60%; height: 1px; margin: 2px 0; }
+        .sidebar[data-pos="bottom"] .divider { width: 1px; height: 60%; margin: 0 2px; }
+
+        .undo-redo-panel { position: absolute; bottom: 20px; left: 20px; z-index: 200; display: flex; gap: 10px; }
+        .ur-btn { width: 36px; height: 36px; background: rgba(255,255,255,0.9); border-radius: 50%; display: flex; justify-content: center; align-items: center; font-size: 18px; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.15); color: #333; }
+        .ur-btn:active { transform: scale(0.9); background: #eee; }
+        .ur-btn.disabled { opacity: 0.4; cursor: not-allowed; pointer-events: none; }
+
+        .layer-panel { position: absolute; top: 60px; right: 15px; width: 160px; background: rgba(255,255,255,0.95); backdrop-filter: blur(10px); border-radius: 12px; box-shadow: 0 5px 20px rgba(0,0,0,0.2); z-index: 199; display: none; flex-direction: column; overflow: hidden; max-height: 50vh; }
+        .layer-header { padding: 10px; background: #f0f0f0; display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: bold; color: #333; border-bottom: 1px solid #ddd; }
+        .add-layer-btn { cursor: pointer; font-size: 18px; color: #333; }
+        .layer-list { overflow-y: auto; display: flex; flex-direction: column; }
+        .layer-item { padding: 8px 10px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #eee; cursor: pointer; user-select: none; position: relative; }
+        .layer-item.active { background: #e0e0e0; }
+        .layer-item.dragging { opacity: 0.5; background: #ccc; }
+        .layer-item.locked { cursor: default; background: #fafafa; }
+        .layer-eye { font-size: 14px; color: #666; width: 20px; text-align: center; cursor: pointer; }
+        .layer-eye.hidden { opacity: 0.3; }
+        .layer-name { font-size: 12px; flex: 1; user-select: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+        .layer-del { font-size: 10px; color: #999; cursor: pointer; padding: 2px; width: 20px; text-align: center; }
+
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 300; display: none; justify-content: center; align-items: center; }
+        .modal-box { background: white; padding: 20px; border-radius: 12px; width: 260px; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+        .modal-title { font-size: 16px; font-weight: bold; margin-bottom: 15px; color: #333; }
+        .modal-btn { display: block; width: 100%; padding: 12px; margin-bottom: 10px; border: none; background: #f0f0f0; border-radius: 8px; font-size: 14px; cursor: pointer; }
+        .modal-btn.primary { background: #333; color: white; }
+        
+        .ref-image-wrapper { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 150; border: 2px solid rgba(255,255,255,0.5); box-shadow: 0 5px 15px rgba(0,0,0,0.3); touch-action: none; }
+        .ref-img { display: block; width: 200px; height: auto; pointer-events: none; }
+        .ref-close { position: absolute; top: -12px; right: -12px; width: 24px; height: 24px; background: red; color: white; border-radius: 50%; text-align: center; line-height: 24px; font-size: 14px; cursor: pointer; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
+        .ref-handle { position: absolute; bottom: -10px; right: -10px; width: 20px; height: 20px; background: #333; border: 2px solid #fff; border-radius: 50%; cursor: nwse-resize; }
+
+        #exportResultImg { max-width: 100%; max-height: 300px; border: 1px solid #ddd; margin-bottom: 15px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); display: block; margin-left: auto; margin-right: auto; background-color: #eee; }
+
+        .settings-card { position: absolute; left: 50%; bottom: 25px; transform: translateX(-50%); width: 260px; background: rgba(255,255,255,0.95); padding: 15px; border-radius: 14px; z-index: 199; display: none; flex-direction: column; gap: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.2); }
+        .sidebar[data-pos="bottom"] ~ .settings-card { bottom: 75px; } 
+        #previewCanvas { width: 100%; height: 50px; border-bottom: 1px solid #eee; margin-bottom: 5px; }
+        .main-menu { position: absolute; top: 50px; right: 50px; width: 140px; background: white; border-radius: 10px; box-shadow: 0 5px 20px rgba(0,0,0,0.15); z-index: 201; display: none; flex-direction: column; }
+        .menu-item { padding: 10px 14px; font-size: 13px; cursor: pointer; } .menu-item:hover { background: #f5f5f5; }
+        input[type=range] { -webkit-appearance: none; width: 100%; height: 4px; background: #e0e0e0; border-radius: 2px; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; background: #333; border-radius: 50%; }
+        #colorPickerInput, #fileInput { display: none; }
+        
+        #loadingMask {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5); z-index: 400;
+            display: none; justify-content: center; align-items: center;
+            color: white; font-weight: bold; font-size: 16px;
+            flex-direction: column; gap: 10px;
+        }
+    </style>
+</head>
+<body>
+    <input type="file" id="fileInput" accept="image/*" onchange="handleImageFile(this)">
+    
+    <div id="loadingMask">
+        <div>正在生成图片...</div>
+        <div style="font-size:12px; font-weight:normal; color:#ddd">如果画布很大，可能需要几秒钟</div>
+    </div>
+
+    <div class="top-bar ui-area">
+        <div class="icon-btn" onclick="resetView()" title="重置视图">🔍</div>
+        <div class="icon-btn" onclick="toggleLayerPanel()" title="图层">📚</div>
+        <div class="icon-btn" onclick="toggleMainMenu()" title="设置">⚙️</div>
+    </div>
+
+    <div class="main-menu ui-area" id="mainMenu">
+        <div class="menu-item" onclick="setSidebarPos('left')">⬅️ 靠左布局</div>
+        <div class="menu-item" onclick="setSidebarPos('bottom')">⬇️ 靠下布局</div>
+        <div style="height:1px; background:#eee; margin:0;"></div>
+        <div class="menu-item" onclick="triggerImport()">📂 导入图片</div>
+        <div class="menu-item" onclick="triggerExport()">💾 导出图片</div>
+    </div>
+
+    <div class="undo-redo-panel ui-area">
+        <div class="ur-btn disabled" id="undoBtn" onclick="undo()" title="撤销">↩️</div>
+        <div class="ur-btn disabled" id="redoBtn" onclick="redo()" title="重做">↪️</div>
+    </div>
+
+    <div class="layer-panel ui-area" id="layerPanel">
+        <div class="layer-header">
+            <span>图层 (长按排序)</span>
+            <div class="add-layer-btn" onclick="addLayer()">➕</div>
+        </div>
+        <div class="layer-list" id="layerList"></div>
+    </div>
+
+    <div class="sidebar ui-area" id="sidebar" data-pos="left">
+        <div class="tool-btn active" id="brushTool" onclick="setTool('brush')">🖌️</div>
+        <div class="tool-btn" id="eraserTool" onclick="setTool('eraser')">🧹</div>
+        <div class="tool-btn" id="eyedropperTool" onclick="setTool('eyedropper')">💧</div>
+        <div class="divider"></div>
+        <div class="color-dot active" id="dynamicDot" style="background:#000;" onclick="setColorFromDot(this)"></div>
+        <div class="color-dot" style="background:#ff4757;" onclick="setColorFromDot(this)"></div>
+        <div class="color-dot rainbow-dot" id="paletteDot">
+            <input type="color" id="colorPickerInput" oninput="handleColorInput(this)" style="display:block; opacity:0; width:100%; height:100%; position:absolute; left:0; top:0;">
+        </div>
+        <div class="divider"></div>
+        <div class="tool-btn" id="settingsTool" onclick="toggleSettings()">🎚️</div>
+    </div>
+
+    <div class="settings-card ui-area" id="settingsCard">
+        <canvas id="previewCanvas" width="230" height="50"></canvas>
+        <div style="display:flex; justify-content:space-between; font-size:12px; color:#666;"><span>粗细</span><span id="sizeVal">5px</span></div>
+        <input type="range" min="1" max="100" value="5" oninput="updateSettings('size', this.value)">
+        <div style="display:flex; justify-content:space-between; font-size:12px; color:#666;"><span>透明度</span><span id="opacityVal">100%</span></div>
+        <input type="range" min="1" max="100" value="100" oninput="updateSettings('opacity', this.value)">
+    </div>
+
+    <div class="modal-overlay" id="importModal">
+        <div class="modal-box ui-area">
+            <div class="modal-title">导入方式</div>
+            <button class="modal-btn primary" onclick="confirmImport('layer')">作为图层</button>
+            <div style="font-size:10px; color:#999; margin-bottom:10px;">(全屏清晰)</div>
+            <button class="modal-btn" onclick="confirmImport('ref')">作为参考图</button>
+            <div style="font-size:10px; color:#999; margin-bottom:10px;">(可缩放拖动)</div>
+            <button class="modal-btn" style="color:red; margin-top:15px;" onclick="closeModal()">取消</button>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="exportModal">
+        <div class="modal-box ui-area">
+            <div class="modal-title" style="color:green">✅ 图片已生成</div>
+            <img id="exportResultImg" src="" />
+            <div style="font-size:13px; color:#333; margin-bottom:15px; line-height:1.5;">
+                请 <b>长按上方图片</b><br>选择“存储图像”或“保存到相册”
+            </div>
+            <button class="modal-btn primary" onclick="document.getElementById('exportModal').style.display='none'">关闭</button>
+        </div>
+    </div>
+
+    <div id="canvas-wrapper">
+        <div id="white-paper"></div>
+        <div id="canvas-content"></div>
+    </div>
+
+    <script>
+        const wrapper = document.getElementById('canvas-wrapper');
+        const content = document.getElementById('canvas-content');
+        const layerListEl = document.getElementById('layerList');
+        const importModal = document.getElementById('importModal');
+        const exportModal = document.getElementById('exportModal');
+        const exportResultImg = document.getElementById('exportResultImg');
+        const loadingMask = document.getElementById('loadingMask');
+        
+        let layers = []; 
+        let activeLayerId = 0;
+        let layerCounter = 0;
+        let refImages = [];
+
+        let view = { scale: 1, x: 0, y: 0 };
+        let isDrawing = false;
+        let tool = 'brush';
+        let color = '#000000';
+        let size = 5;
+        let opacity = 1.0;
+        let tempImgSrc = null;
+        
+        let isGesturing = false; 
+        
+        // 【关键新增】防误触 - 起始点记录
+        let startPoint = {x: 0, y: 0};
+        let isPendingDraw = false; // 是否处于“等待移动确认”状态
+        const DRAW_THRESHOLD = 3; // 移动超过3像素才认为是画画，否则忽略（防缩放误触）
+
+        const dpr = window.devicePixelRatio || 1;
+
+        let historyStack = []; 
+        let historyIndex = -1; 
+        const MAX_HISTORY = 5; 
+        let tempSnapshot = null;
+
+        function init() {
+            const bgLayer = addLayer("背景图层");
+            bgLayer.ctx.fillStyle = '#ffffff';
+            bgLayer.ctx.fillRect(0, 0, bgLayer.canvas.width, bgLayer.canvas.height);
+            bgLayer.visible = true; 
+            setActiveLayer(bgLayer.id);
+            tempSnapshot = saveSnapshot(bgLayer.id);
+            pushHistory(bgLayer.id, tempSnapshot, tempSnapshot);
+            const drawLayer = addLayer("绘图层 1");
+            setActiveLayer(drawLayer.id);
+            drawPreview();
+            updateUndoRedoUI();
+        }
+
+        // --- 核心修复：防误触绘图逻辑 (V29) ---
+        function startDraw(e) {
+            if (tool === 'eyedropper') { pickColor(e); return; }
+            if(e.target.closest('.ui-area')) return;
+
+            // 1. 如果是双指，直接进入手势模式，绝不画画
+            if(e.touches && e.touches.length === 2) { 
+                isPendingDraw = false; // 取消等待中的画笔
+                isDrawing = false;
+                handleGestureStart(e); 
+                return; 
+            }
+
+            const activeLayer = layers.find(l => l.id === activeLayerId);
+            if(!activeLayer || !activeLayer.visible) return;
+
+            // 2. 单指按下：记录位置，开启“等待确认”状态，暂不绘图
+            tempSnapshot = saveSnapshot(activeLayerId);
+            const coords = getCoords(e);
+            startPoint = {x: coords.x, y: coords.y};
+            
+            isPendingDraw = true;  // 开启待定状态
+            isDrawing = false;     // 还没真正开始画
+            isGesturing = false;
+            
+            if (e.cancelable) e.preventDefault();
+        }
+
+        function moveDraw(e) {
+            if(e.touches && e.touches.length === 2) { 
+                // 移动过程中出现第二根手指 -> 立即转入手势
+                isPendingDraw = false;
+                isDrawing = false;
+                handleGestureMove(e); 
+                return; 
+            }
+            
+            if (isGesturing) return;
+
+            const activeLayer = layers.find(l => l.id === activeLayerId);
+            if(!activeLayer) return;
+
+            const current = getCoords(e);
+
+            // 3. 处理“等待确认”状态
+            if (isPendingDraw) {
+                // 计算移动距离
+                const dist = Math.hypot(current.x - startPoint.x, current.y - startPoint.y);
+                
+                // 只有移动超过阈值，才真正开始画画
+                if (dist > DRAW_THRESHOLD) {
+                    isPendingDraw = false;
+                    isDrawing = true; // 确认开始绘画
+                    
+                    // 补画第一笔 (从起点到当前点)
+                    activeLayer.ctx.beginPath();
+                    activeLayer.ctx.moveTo(startPoint.x, startPoint.y);
+                    drawStroke(activeLayer.ctx, current.x, current.y);
+                }
+            } else if (isDrawing) {
+                // 4. 已经是确认绘画状态，正常画
+                drawStroke(activeLayer.ctx, current.x, current.y);
+            }
+
+            if (e.cancelable) e.preventDefault();
+        }
+
+        function endDraw(e) {
+            // 5. 处理点击 (Tap)：按下后没有移动超过阈值就抬起 -> 画一个点
+            if (isPendingDraw && !isGesturing) {
+                const activeLayer = layers.find(l => l.id === activeLayerId);
+                if(activeLayer) {
+                    // 原地画一个点
+                    activeLayer.ctx.beginPath();
+                    activeLayer.ctx.moveTo(startPoint.x, startPoint.y);
+                    drawStroke(activeLayer.ctx, startPoint.x, startPoint.y);
+                    isDrawing = true; // 标记为发生过绘画，以便保存历史
+                }
+            }
+
+            if (isDrawing) {
+                isDrawing = false;
+                layers.forEach(l => l.ctx.beginPath());
+                const afterSnapshot = saveSnapshot(activeLayerId);
+                if (tempSnapshot && afterSnapshot) pushHistory(activeLayerId, tempSnapshot, afterSnapshot);
+            }
+            
+            isPendingDraw = false;
+            handleGestureEnd(e);
+        }
+
+        // ... (以下代码保持 V28 不变) ...
+
+        function triggerExport() {
+            document.getElementById('mainMenu').style.display = 'none';
+            if (layers.length === 0) return;
+            loadingMask.style.display = 'flex';
+            setTimeout(() => {
+                try {
+                    const width = layers[0].canvas.width;
+                    const height = layers[0].canvas.height;
+                    const exCanvas = document.createElement('canvas');
+                    exCanvas.width = width;
+                    exCanvas.height = height;
+                    const exCtx = exCanvas.getContext('2d');
+                    const bgLayer = layers.find(l => l.id === 0);
+                    if (bgLayer && bgLayer.visible) {
+                        exCtx.fillStyle = '#ffffff';
+                        exCtx.fillRect(0, 0, width, height);
+                    }
+                    layers.forEach(l => {
+                        if (l.visible) exCtx.drawImage(l.canvas, 0, 0);
+                    });
+                    try {
+                        exCanvas.toBlob(function(blob) {
+                            if (!blob) throw new Error("Blob生成失败");
+                            const url = URL.createObjectURL(blob);
+                            showExportResult(url);
+                        }, 'image/png');
+                    } catch (e) {
+                        console.warn("toBlob failed, trying toDataURL", e);
+                        const url = exCanvas.toDataURL('image/png');
+                        showExportResult(url);
+                    }
+                } catch (err) {
+                    loadingMask.style.display = 'none';
+                    alert("导出出错: " + err.message);
+                }
+            }, 100);
+        }
+
+        function showExportResult(url) {
+            loadingMask.style.display = 'none';
+            exportResultImg.src = url;
+            exportModal.style.display = 'flex';
+            const link = document.createElement('a');
+            link.download = 'art_' + new Date().getTime() + '.png';
+            link.href = url;
+            document.body.appendChild(link);
+            link.click();
+            setTimeout(() => { document.body.removeChild(link); }, 100);
+        }
+
+        function getCoords(e) {
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            const rect = content.getBoundingClientRect();
+            const scaleX = rect.width / window.innerWidth;
+            const scaleY = rect.height / window.innerHeight;
+            return { x: (clientX - rect.left) / scaleX, y: (clientY - rect.top) / scaleY };
+        }
+
+        function pickColor(e) { 
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            const pCanvas = document.createElement('canvas'); pCanvas.width = 1; pCanvas.height = 1; const pCtx = pCanvas.getContext('2d'); 
+            for (let i = refImages.length - 1; i >= 0; i--) {
+                const ref = refImages[i];
+                const rect = ref.wrapper.getBoundingClientRect();
+                if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
+                    const relX = clientX - rect.left; const relY = clientY - rect.top;
+                    const scaleX = ref.img.naturalWidth / rect.width; const scaleY = ref.img.naturalHeight / rect.height;
+                    try { pCtx.drawImage(ref.img, relX * scaleX, relY * scaleY, 1, 1, 0, 0, 1, 1); applyPickedColor(pCtx); return; } catch(err) { console.warn(err); }
+                }
+            }
+            const coords = getCoords(e); 
+            const logicX = Math.floor(coords.x * dpr); const logicY = Math.floor(coords.y * dpr);
+            pCtx.fillStyle = '#ffffff'; pCtx.fillRect(0,0,1,1); 
+            layers.forEach(l => { if(l.visible) pCtx.drawImage(l.canvas, logicX, logicY, 1, 1, 0, 0, 1, 1); }); 
+            applyPickedColor(pCtx);
+        }
+
+        function applyPickedColor(ctx) {
+            const data = ctx.getImageData(0,0,1,1).data; 
+            color = `rgb(${data[0]}, ${data[1]}, ${data[2]})`; 
+            document.getElementById('dynamicDot').style.background = color; setTool('brush'); updateColorUI(document.getElementById('dynamicDot')); updateUI();
+        }
+
+        function drawStroke(ctx, x, y) {
+            ctx.lineWidth = size; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+            if(tool === 'eraser') { ctx.globalCompositeOperation = 'destination-out'; ctx.strokeStyle = 'rgba(0,0,0,1)'; ctx.globalAlpha = 1; } 
+            else { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = color; ctx.globalAlpha = opacity; }
+            ctx.lineTo(x, y); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x, y); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+        }
+
+        let lastDist = 0, lastCenter = {x:0, y:0};
+        function handleGestureStart(e) {
+            isGesturing = true; // 标记正在手势中
+            const touch1 = e.touches[0]; const touch2 = e.touches[1];
+            lastDist = Math.hypot(touch1.clientX - touch2.clientX, touch1.clientY - touch2.clientY);
+            lastCenter = { x: (touch1.clientX + touch2.clientX) / 2, y: (touch1.clientY + touch2.clientY) / 2 };
+        }
+        function handleGestureMove(e) {
+            if (e.cancelable) e.preventDefault();
+            const touch1 = e.touches[0]; const touch2 = e.touches[1];
+            const currentDist = Math.hypot(touch1.clientX - touch2.clientX, touch1.clientY - touch2.clientY);
+            const currentCenter = { x: (touch1.clientX + touch2.clientX) / 2, y: (touch1.clientY + touch2.clientY) / 2 };
+            if (lastDist > 0) {
+                let newScale = view.scale * (currentDist / lastDist);
+                newScale = Math.max(0.5, Math.min(newScale, 5));
+                const effectiveRatio = newScale / view.scale;
+                view.x = currentCenter.x - (lastCenter.x - view.x) * effectiveRatio;
+                view.y = currentCenter.y - (lastCenter.y - view.y) * effectiveRatio;
+                view.scale = newScale;
+                updateTransform();
+            }
+            lastDist = currentDist; lastCenter = currentCenter;
+        }
+        function handleGestureEnd() { lastDist = 0; }
+        function updateTransform() { content.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`; }
+        function resetView() { view = {scale: 1, x: 0, y: 0}; updateTransform(); }
+
+        function triggerImport() { document.getElementById('fileInput').click(); document.getElementById('mainMenu').style.display = 'none'; }
+        function handleImageFile(input) {
+            if(input.files && input.files[0]) {
+                const reader = new FileReader();
+                reader.onload = function(e) { tempImgSrc = e.target.result; importModal.style.display = 'flex'; };
+                reader.readAsDataURL(input.files[0]);
+            }
+            input.value = '';
+        }
+        function closeModal() { importModal.style.display = 'none'; tempImgSrc = null; }
+        function confirmImport(type) {
+            if (!tempImgSrc) return;
+            const img = new Image();
+            img.crossOrigin = "Anonymous";
+            img.onload = function() {
+                if (type === 'layer') {
+                    const newLayer = addLayer("图片层");
+                    tempSnapshot = saveSnapshot(newLayer.id);
+                    const ctx = newLayer.ctx;
+                    const screenW = window.innerWidth;
+                    const screenH = window.innerHeight;
+                    const scale = Math.min(screenW/img.width, screenH/img.height);
+                    const w = img.width * scale;
+                    const h = img.height * scale;
+                    ctx.drawImage(img, (screenW-w)/2, (screenH-h)/2, w, h);
+                    const afterSnapshot = saveSnapshot(newLayer.id);
+                    pushHistory(newLayer.id, tempSnapshot, afterSnapshot);
+                    document.getElementById('layerPanel').style.display = 'flex';
+                } else {
+                    createRefImage(img);
+                }
+                closeModal();
+            };
+            img.src = tempImgSrc;
+        }
+
+        function createRefImage(img) {
+            const div = document.createElement('div'); div.className = 'ref-image-wrapper ui-area';
+            const w = img.width; const h = img.height; const maxSize = 250; const ratio = w / h;
+            if (w > h) { div.style.width = maxSize + 'px'; div.style.height = (maxSize/ratio) + 'px'; } else { div.style.height = maxSize + 'px'; div.style.width = (maxSize*ratio) + 'px'; }
+            const imgEl = document.createElement('img'); imgEl.src = img.src; imgEl.className = 'ref-img'; imgEl.style.width = '100%'; imgEl.style.height = '100%';
+            const closeBtn = document.createElement('div'); closeBtn.className = 'ref-close'; closeBtn.innerHTML = '×';
+            const refObj = { wrapper: div, img: imgEl }; refImages.push(refObj);
+            closeBtn.onclick = () => { div.remove(); refImages = refImages.filter(r => r !== refObj); };
+            const handle = document.createElement('div'); handle.className = 'ref-handle';
+            div.appendChild(imgEl); div.appendChild(closeBtn); div.appendChild(handle);
+            document.body.appendChild(div);
+            makeDraggableAndResizable(div, handle);
+        }
+
+        function makeDraggableAndResizable(el, handle) {
+            let startX, startY, startW, startH, initialLeft, initialTop;
+            const startMove = (e) => {
+                if(tool === 'eyedropper') return;
+                if(e.target === handle || e.target.classList.contains('ref-close')) return;
+                e.preventDefault();
+                const touch = e.touches ? e.touches[0] : e;
+                startX = touch.clientX; startY = touch.clientY;
+                const rect = el.getBoundingClientRect(); initialLeft = rect.left; initialTop = rect.top;
+                const move = (ev) => {
+                    const t = ev.touches ? ev.touches[0] : ev;
+                    el.style.left = (initialLeft + (t.clientX - startX) + el.offsetWidth/2) + 'px';
+                    el.style.top = (initialTop + (t.clientY - startY) + el.offsetHeight/2) + 'px';
+                    el.style.transform = 'translate(-50%, -50%)';
+                }
+                const end = () => { document.removeEventListener('mousemove', move); document.removeEventListener('touchmove', move); document.removeEventListener('mouseup', end); document.removeEventListener('touchend', end); }
+                document.addEventListener('mousemove', move); document.addEventListener('touchmove', move, {passive: false}); document.addEventListener('mouseup', end); document.addEventListener('touchend', end);
+            };
+            const startResize = (e) => {
+                e.preventDefault(); e.stopPropagation();
+                const touch = e.touches ? e.touches[0] : e;
+                startX = touch.clientX; startY = touch.clientY; startW = el.offsetWidth; startH = el.offsetHeight;
+                const resizeMove = (ev) => {
+                    ev.stopPropagation(); const t = ev.touches ? ev.touches[0] : ev;
+                    const newW = Math.max(50, startW + (t.clientX - startX));
+                    el.style.width = newW + 'px'; el.style.height = (newW * (startH/startW)) + 'px';
+                }
+                const resizeEnd = () => { document.removeEventListener('mousemove', resizeMove); document.removeEventListener('touchmove', resizeMove); }
+                document.addEventListener('mousemove', resizeMove); document.addEventListener('touchmove', resizeMove, {passive: false}); document.addEventListener('mouseup', resizeEnd); document.addEventListener('touchend', resizeEnd);
+            };
+            el.addEventListener('mousedown', startMove); el.addEventListener('touchstart', (e) => {if(e.touches.length === 1) startMove(e);}, {passive: false});
+            handle.addEventListener('mousedown', startResize); handle.addEventListener('touchstart', startResize, {passive: false});
+        }
+
+        function saveSnapshot(layerId) { const layer = layers.find(l => l.id === layerId); if (!layer) return null; return layer.ctx.getImageData(0, 0, layer.canvas.width, layer.canvas.height); }
+        function pushHistory(layerId, beforeData, afterData) { if (historyIndex < historyStack.length - 1) historyStack = historyStack.slice(0, historyIndex + 1); historyStack.push({ layerId, before: beforeData, after: afterData }); if (historyStack.length > MAX_HISTORY) historyStack.shift(); else historyIndex++; if (historyStack.length > MAX_HISTORY) historyIndex = MAX_HISTORY - 1; else historyIndex = historyStack.length - 1; updateUndoRedoUI(); }
+        function undo() { if (historyIndex < 0) return; const action = historyStack[historyIndex]; const layer = layers.find(l => l.id === action.layerId); if (layer) layer.ctx.putImageData(action.before, 0, 0); historyIndex--; updateUndoRedoUI(); }
+        function redo() { if (historyIndex >= historyStack.length - 1) return; historyIndex++; const action = historyStack[historyIndex]; const layer = layers.find(l => l.id === action.layerId); if (layer) layer.ctx.putImageData(action.after, 0, 0); updateUndoRedoUI(); }
+        function updateUndoRedoUI() { document.getElementById('undoBtn').classList.toggle('disabled', historyIndex < 0); document.getElementById('redoBtn').classList.toggle('disabled', historyIndex >= historyStack.length - 1); }
+
+        function addLayer(customName) { const id = layerCounter++; const canvas = document.createElement('canvas'); canvas.id = `layer-${id}`; canvas.className = 'layer-canvas'; canvas.width = window.innerWidth * dpr; canvas.height = window.innerHeight * dpr; const ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr); content.appendChild(canvas); const newLayer = { id, canvas, ctx: ctx, visible: true, name: customName || `图层 ${id + 1}` }; layers.push(newLayer); refreshLayersDOM(); setActiveLayer(id); renderLayerList(); return newLayer; }
+        function refreshLayersDOM() { content.innerHTML = ''; layers.forEach(l => content.appendChild(l.canvas)); }
+        function renderLayerList() { layerListEl.innerHTML = ''; [...layers].reverse().forEach((layer) => { const item = document.createElement('div'); item.className = `layer-item ${layer.id === activeLayerId ? 'active' : ''}`; item.dataset.id = layer.id; const isBackground = (layer.id === 0); if (isBackground) item.classList.add('locked'); item.onclick = (e) => { if(!e.target.classList.contains('layer-eye') && !e.target.classList.contains('layer-del')) setActiveLayer(layer.id); }; if (!isBackground) { let pressTimer; const startSort = (e) => { if(e.target.classList.contains('layer-eye') || e.target.classList.contains('layer-del')) return; pressTimer = setTimeout(() => { item.classList.add('dragging'); enableDragSort(item, e); }, 500); }; const cancelSort = () => clearTimeout(pressTimer); item.addEventListener('touchstart', startSort); item.addEventListener('touchend', cancelSort); item.addEventListener('touchmove', cancelSort); item.addEventListener('mousedown', startSort); item.addEventListener('mouseup', cancelSort); item.addEventListener('mouseleave', cancelSort); } const eye = document.createElement('span'); eye.className = `layer-eye ${layer.visible ? '' : 'hidden'}`; eye.innerText = layer.visible ? '👁️' : '🚫'; eye.onclick = () => toggleLayerVis(layer.id); const name = document.createElement('span'); name.className = 'layer-name'; name.innerText = layer.name; const del = document.createElement('span'); del.className = 'layer-del'; if (!isBackground) { del.innerText = '🗑️'; del.onclick = (e) => { e.stopPropagation(); deleteLayer(layer.id); }; } else { del.innerText = '🔒'; del.style.cursor = 'default'; } item.append(eye, name, del); layerListEl.appendChild(item); }); }
+        let dragSrcEl = null; function enableDragSort(item, startEvent) { dragSrcEl = item; const container = layerListEl; const onMove = (e) => { e.preventDefault(); const clientY = e.touches ? e.touches[0].clientY : e.clientY; const target = document.elementFromPoint(e.touches ? e.touches[0].clientX : e.clientX, clientY); const closestItem = target ? target.closest('.layer-item') : null; if (closestItem && closestItem.dataset.id === '0') return; if (closestItem && closestItem !== dragSrcEl && container.contains(closestItem)) { const rect = closestItem.getBoundingClientRect(); const next = (clientY - rect.top) / (rect.bottom - rect.top) > 0.5; container.insertBefore(dragSrcEl, next ? closestItem.nextSibling : closestItem); } }; const onEnd = () => { item.classList.remove('dragging'); document.removeEventListener('touchmove', onMove); document.removeEventListener('touchend', onEnd); document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onEnd); reorderLayersArray(); }; document.addEventListener('touchmove', onMove, { passive: false }); document.addEventListener('touchend', onEnd); document.addEventListener('mousemove', onMove); document.addEventListener('mouseup', onEnd); }
+        function reorderLayersArray() { const newOrderIds = [...layerListEl.children].map(el => parseInt(el.dataset.id)); newOrderIds.reverse(); const newLayers = []; newOrderIds.forEach(id => { const layer = layers.find(l => l.id === id); if(layer) newLayers.push(layer); }); layers = newLayers; refreshLayersDOM(); renderLayerList(); }
+        function setActiveLayer(id) { activeLayerId = id; renderLayerList(); }
+        function toggleLayerVis(id) { const layer = layers.find(l => l.id === id); if(layer) { layer.visible = !layer.visible; layer.canvas.style.display = layer.visible ? 'block' : 'none'; renderLayerList(); } }
+        function deleteLayer(id) { const idx = layers.findIndex(l => l.id === id); if(idx > 0) { layers[idx].canvas.remove(); layers.splice(idx, 1); if(id === activeLayerId) setActiveLayer(layers[Math.max(0, idx - 1)].id); else renderLayerList(); refreshLayersDOM(); } }
+        
+        function resize() { layers.forEach((l, index) => { const temp = document.createElement('canvas'); temp.width = l.canvas.width; temp.height = l.canvas.height; temp.getContext('2d').drawImage(l.canvas, 0, 0); l.canvas.width = window.innerWidth * dpr; l.canvas.height = window.innerHeight * dpr; l.ctx.scale(dpr, dpr); if (index === 0) { l.ctx.fillStyle = '#ffffff'; l.ctx.fillRect(0, 0, window.innerWidth, window.innerHeight); } l.ctx.drawImage(temp, 0, 0, temp.width/dpr, temp.height/dpr); }); }
+        
+        function setTool(t) { tool = t; updateUI(); }
+        function setColorFromDot(el) { color = el.style.backgroundColor; setTool('brush'); updateColorUI(el); updateUI(); }
+        function handleColorInput(el) { color = el.value; document.getElementById('paletteDot').style.background = color; setTool('brush'); updateColorUI(document.getElementById('paletteDot')); updateUI(); }
+        function updateSettings(k, v) { if(k === 'size') { size = v; document.getElementById('sizeVal').innerText = v + 'px'; } if(k === 'opacity') { opacity = v/100; document.getElementById('opacityVal').innerText = v + '%'; } drawPreview(); }
+        function drawPreview() { const ctx = document.getElementById('previewCanvas').getContext('2d'); ctx.clearRect(0,0,230,50); ctx.beginPath(); ctx.moveTo(20, 25); ctx.bezierCurveTo(80, -10, 150, 60, 210, 25); ctx.lineWidth = size; ctx.lineCap = 'round'; ctx.strokeStyle = color; ctx.globalAlpha = opacity; ctx.stroke(); }
+        function updateUI() { document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active')); document.getElementById(tool+'Tool').classList.add('active'); drawPreview(); }
+        function updateColorUI(el) { document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active')); el.classList.add('active'); }
+        function toggleLayerPanel() { const p = document.getElementById('layerPanel'); p.style.display = (p.style.display === 'flex') ? 'none' : 'flex'; }
+        function toggleMainMenu() { const m = document.getElementById('mainMenu'); m.style.display = (m.style.display === 'flex') ? 'none' : 'flex'; }
+        function toggleSettings() { const s = document.getElementById('settingsCard'); s.style.display = (s.style.display === 'flex') ? 'none' : 'flex'; }
+        function setSidebarPos(pos) { document.getElementById('sidebar').setAttribute('data-pos', pos); document.getElementById('mainMenu').style.display = 'none'; }
+
+        window.addEventListener('mousedown', startDraw); window.addEventListener('mousemove', moveDraw); window.addEventListener('mouseup', endDraw);
+        window.addEventListener('touchstart', startDraw, {passive: false}); window.addEventListener('touchmove', moveDraw, {passive: false}); window.addEventListener('touchend', endDraw);
+        init();
+    </script>
+</body>
+</html>
